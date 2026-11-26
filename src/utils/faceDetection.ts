@@ -1,5 +1,7 @@
 import type { BlazeFaceModel } from '@tensorflow-models/blazeface';
 
+const LOCAL_BLAZEFACE_MODEL_URL = '/models/blazeface/model.json';
+
 let modelPromise: Promise<BlazeFaceModel> | null = null;
 
 async function getFaceDetector(): Promise<BlazeFaceModel> {
@@ -7,10 +9,22 @@ async function getFaceDetector(): Promise<BlazeFaceModel> {
     modelPromise = (async () => {
       const tf = await import('@tensorflow/tfjs');
       const blazeface = await import('@tensorflow-models/blazeface');
+
+      try {
+        const webglOk = await tf.setBackend('webgl');
+        if (!webglOk) {
+          await tf.setBackend('cpu');
+        }
+      } catch (backendErr) {
+        console.warn('TensorFlow.js WebGL backend unavailable, falling back to CPU:', backendErr);
+        await tf.setBackend('cpu');
+      }
+
       await tf.ready();
-      return blazeface.load();
+      return blazeface.load({ modelUrl: LOCAL_BLAZEFACE_MODEL_URL });
     })().catch((err) => {
-      // Reset cached promise so a transient failure can be retried later
+      console.error('BlazeFace model load error:', err);
+      // Reset cached promise so a retry can re-attempt loading
       modelPromise = null;
       throw err;
     });
@@ -44,9 +58,10 @@ export async function detectFacesInFile(file: File): Promise<FaceDetectionResult
   let model: BlazeFaceModel;
   try {
     model = await getFaceDetector();
-  } catch {
+  } catch (err) {
+    console.error('Face detection initialization failed:', err);
     throw new Error(
-      'Unable to verify image for faces right now because the face-detection model failed to load. Please check your connection and try again.'
+      'Unable to verify image for faces right now because the face-detection model failed to load. Please refresh and try again.'
     );
   }
 
@@ -57,7 +72,8 @@ export async function detectFacesInFile(file: File): Promise<FaceDetectionResult
       hasFaces: predictions.length > 0,
       faceCount: predictions.length,
     };
-  } catch {
+  } catch (err) {
+    console.error('Face detection inference failed:', err);
     throw new Error(
       'Face detection failed while scanning this image. Upload cancelled to protect student anonymity.'
     );
