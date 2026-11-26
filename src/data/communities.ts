@@ -81,6 +81,270 @@ export const COMMUNITY_MAP: Record<CommunitySlug, CommunityDefinition> = COMMUNI
   {} as Record<CommunitySlug, CommunityDefinition>
 );
 
+/**
+ * Keyword & hashtag map used to automatically route posts to one of the 10 communities.
+ * Matching is evaluated against normalized hashtags (lowercased, without '#').
+ */
+export const COMMUNITY_KEYWORDS: Record<CommunitySlug, string[]> = {
+  'mess-food': [
+    'mess',
+    'messfood',
+    'food',
+    'foodreview',
+    'canteen',
+    'nightcanteen',
+    'cafeteria',
+    'breakfast',
+    'lunch',
+    'dinner',
+    'dining',
+    'menu',
+    'snacks',
+    'tiffin',
+    'tea',
+    'coffee',
+  ],
+  'hostel-life': [
+    'hostel',
+    'hostels',
+    'hostellife',
+    'hostelexperience',
+    'warden',
+    'roommate',
+    'roommates',
+    'dorm',
+    'dorms',
+    'curfew',
+    'wing',
+    'block',
+    'laundry',
+    'bunk',
+    'allotment',
+  ],
+  'placements-internships': [
+    'placement',
+    'placements',
+    'internship',
+    'internships',
+    'intern',
+    'job',
+    'jobs',
+    'offer',
+    'offers',
+    'interview',
+    'interviews',
+    'oa',
+    'resume',
+    'cv',
+    'recruiter',
+    'ctc',
+    'package',
+    'career',
+    'careerprep',
+  ],
+  'examination-discussions': [
+    'exam',
+    'exams',
+    'examination',
+    'examinations',
+    'examprep',
+    'midterm',
+    'midterms',
+    'final',
+    'finals',
+    'result',
+    'results',
+    'backlog',
+    'reval',
+    'revaluation',
+    'questionpaper',
+    'viva',
+    'quiz',
+    'quizzes',
+  ],
+  'academics': [
+    'academics',
+    'academic',
+    'course',
+    'courses',
+    'coursework',
+    'syllabus',
+    'elective',
+    'electives',
+    'assignment',
+    'assignments',
+    'lab',
+    'labs',
+    'project',
+    'projects',
+    'attendance',
+    'cgpa',
+    'gpa',
+    'credits',
+    'studytips',
+    'study',
+  ],
+  'faculty-reviews': [
+    'faculty',
+    'prof',
+    'professor',
+    'professors',
+    'teacher',
+    'teachers',
+    'teaching',
+    'lecturer',
+    'lectures',
+    'mentor',
+    'mentorship',
+    'coursereview',
+    'grading',
+    'ta',
+    'hod',
+  ],
+  'campus-facilities': [
+    'campusfacilities',
+    'facilities',
+    'facility',
+    'library',
+    'wifi',
+    'campuswifi',
+    'internet',
+    'lan',
+    'infrastructure',
+    'gym',
+    'sports',
+    'auditorium',
+    'classroom',
+    'classrooms',
+    'shuttle',
+    'bus',
+    'healthcenter',
+    'clinic',
+    'parking',
+  ],
+  'college-events': [
+    'event',
+    'events',
+    'collegeevents',
+    'fest',
+    'fests',
+    'hackathon',
+    'hackathons',
+    'club',
+    'clubs',
+    'studentclubs',
+    'workshop',
+    'workshops',
+    'seminar',
+    'concert',
+    'cultural',
+    'techfest',
+    'orientation',
+    'tournament',
+  ],
+  'student-life': [
+    'studentlife',
+    'campuslife',
+    'campusculture',
+    'culture',
+    'mentalhealth',
+    'wellness',
+    'friends',
+    'friendship',
+    'weekend',
+    'hangout',
+    'collegedays',
+    'freshers',
+    'seniors',
+    'lifestyle',
+  ],
+  'general-discussions': [
+    'general',
+    'campustalk',
+    'advice',
+    'question',
+    'questions',
+    'opinion',
+    'opinions',
+    'studentopinions',
+    'poll',
+    'discussion',
+    'help',
+    'rant',
+    'feedback',
+  ],
+};
+
+// Score specialized communities before falling back to general-discussions on ties
+const PRIORITY_ORDER: CommunitySlug[] = [
+  'mess-food',
+  'hostel-life',
+  'placements-internships',
+  'examination-discussions',
+  'academics',
+  'faculty-reviews',
+  'campus-facilities',
+  'college-events',
+  'student-life',
+  'general-discussions',
+];
+
+export interface CommunityAssignmentResult {
+  communityId: CommunitySlug;
+  score: number;
+  matchedTags: string[];
+  scores: Record<CommunitySlug, number>;
+}
+
+export function assignCommunityFromHashtags(hashtags: string[]): CommunityAssignmentResult {
+  const scores = PRIORITY_ORDER.reduce((acc, slug) => {
+    acc[slug] = 0;
+    return acc;
+  }, {} as Record<CommunitySlug, number>);
+
+  const matchedByCommunity = PRIORITY_ORDER.reduce((acc, slug) => {
+    acc[slug] = [];
+    return acc;
+  }, {} as Record<CommunitySlug, string[]>);
+
+  for (const rawTag of hashtags) {
+    const clean = rawTag.replace(/^#/, '').trim().toLowerCase();
+    if (!clean) continue;
+    const compact = clean.replace(/[_-]+/g, '');
+    const tokens = clean.split(/[_-]+/).filter(Boolean);
+
+    for (const slug of PRIORITY_ORDER) {
+      const keywords = COMMUNITY_KEYWORDS[slug];
+      const isMatch =
+        keywords.includes(clean) ||
+        keywords.includes(compact) ||
+        tokens.some((token) => keywords.includes(token));
+
+      if (isMatch) {
+        scores[slug] += 1;
+        matchedByCommunity[slug].push(rawTag.startsWith('#') ? rawTag : `#${rawTag}`);
+      }
+    }
+  }
+
+  let bestSlug: CommunitySlug = 'general-discussions';
+  let bestScore = 0;
+
+  for (const slug of PRIORITY_ORDER) {
+    if (scores[slug] > bestScore) {
+      bestScore = scores[slug];
+      bestSlug = slug;
+    }
+  }
+
+  return {
+    communityId: bestScore > 0 ? bestSlug : 'general-discussions',
+    score: bestScore,
+    matchedTags: bestScore > 0 ? matchedByCommunity[bestSlug] : [],
+    scores,
+  };
+}
+
 export const AVATAR_OPTIONS: AvatarOption[] = [
   {
     id: 'owl',

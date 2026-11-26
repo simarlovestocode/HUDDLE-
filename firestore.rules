@@ -383,7 +383,8 @@ service cloud.firestore {
         && incoming().reporterId == request.auth.uid
         && incoming().status == 'pending'
         && incoming().createdAt == request.time;
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isValidId(reportId) && isOwner(existing().reporterId);
     }
   }
 }

@@ -3,6 +3,7 @@ import {
   createUserWithEmailAndPassword,
   deleteUser,
   onAuthStateChanged,
+  reauthenticateWithPopup,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
@@ -13,7 +14,7 @@ import {
 import { doc, onSnapshot } from 'firebase/firestore';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../firebase';
 import {
-  deleteUserProfileDocs,
+  deleteEntireUserAccountData,
   ensureUserProfile,
   updatePrivateEmailRecord,
   updatePublicProfile,
@@ -199,10 +200,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const deleteAccount = useCallback(async () => {
     if (!user) throw new Error('Must be signed in.');
     const uid = user.uid;
-    await deleteUserProfileDocs(uid);
+    await deleteEntireUserAccountData(uid);
     try {
       await deleteUser(user);
     } catch (err) {
+      const code = (err as { code?: string })?.code;
+      const isGoogleUser = user.providerData.some((p) => p.providerId === 'google.com');
+      if (code === 'auth/requires-recent-login' && isGoogleUser) {
+        await reauthenticateWithPopup(user, googleProvider);
+        await deleteUser(user);
+        return;
+      }
       throw new Error(formatAuthError(err));
     }
   }, [user]);

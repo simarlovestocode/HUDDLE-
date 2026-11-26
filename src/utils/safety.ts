@@ -12,6 +12,87 @@ const BLOCKED_TERMS = [
 const EMAIL_REGEX = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/;
 const PHONE_REGEX = /(?:\+?\d{1,3}[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}/;
 
+const TITLE_PREFIX = '(?:Dr|Prof|Professor|Mr|Mrs|Ms|Sir|Madam|Dean|HOD|Warden)\\.?';
+const CAP_WORD = '[A-Z][a-zA-Z\'-]{1,}';
+
+const NON_NAME_CAPITALIZED_WORDS = new Set([
+  'The', 'This', 'That', 'These', 'Those', 'There', 'Here',
+  'Someone', 'Somebody', 'Anyone', 'Anybody', 'Everyone', 'Everybody', 'Nobody',
+  'Students', 'Student', 'Teachers', 'Teacher', 'Faculty', 'Professors', 'Professor',
+  'Staff', 'Admin', 'Administration', 'Management', 'Hostel', 'Mess', 'Campus',
+  'College', 'University', 'Department', 'Security', 'Police', 'Warden',
+  'He', 'She', 'They', 'We', 'You', 'It', 'Many', 'Most', 'Some', 'Several',
+  'People', 'Guys', 'Girls', 'Boys', 'Seniors', 'Juniors', 'Freshers',
+  'Batchmates', 'Roommates', 'Classmates', 'Exams', 'Placements', 'Internships',
+  'Today', 'Yesterday', 'Tomorrow', 'Monday', 'Tuesday', 'Wednesday', 'Thursday',
+  'Friday', 'Saturday', 'Sunday', 'Last', 'Next', 'Even', 'When', 'While', 'After',
+  'Before', 'Because', 'Although', 'However', 'Nobody', 'Nothing', 'Everything',
+]);
+
+const ACCUSATION_PHRASE_PATTERN =
+  '(?:was\\s+caught|got\\s+caught|is\\s+cheating|are\\s+cheating|cheated\\s+(?:on|with|in)|is\\s+sleeping\\s+with|slept\\s+with|is\\s+a\\s+thief|is\\s+a\\s+fraud|is\\s+a\\s+scammer|is\\s+a\\s+predator|is\\s+a\\s+creep|is\\s+corrupt|is\\s+having\\s+an\\s+affair|had\\s+an\\s+affair|took\\s+(?:a\\s+)?bribe|takes\\s+bribes|accepts\\s+bribes|accepted\\s+(?:a\\s+)?bribe|bribed\\b|harassed\\b|sexually\\s+harassed|molested\\b|assaulted\\b|groped\\b|blackmailed\\b|extorted\\b|stole\\s+(?:money|funds|laptop|phone|papers|exam)|stealing\\s+(?:money|funds|laptop|phone|papers|exam))';
+
+const TITLED_ACCUSATION_REGEX = new RegExp(
+  `\\b${TITLE_PREFIX}\\s+${CAP_WORD}(?:\\s+${CAP_WORD}){0,2}[^.!?\\n]{0,45}\\b${ACCUSATION_PHRASE_PATTERN}`,
+  'i'
+);
+
+const FULL_NAME_ACCUSATION_REGEX = new RegExp(
+  `\\b(${CAP_WORD})\\s+(${CAP_WORD})[^.!?\\n]{0,40}\\b${ACCUSATION_PHRASE_PATTERN}`
+);
+
+const SINGLE_NAME_ACCUSATION_REGEX = new RegExp(
+  `\\b(${CAP_WORD})[^.!?\\n]{0,30}\\b${ACCUSATION_PHRASE_PATTERN}`
+);
+
+/*
+ * Accusation / Defamation Filter Test Sentences
+ *
+ * 5 ALLOWED sentences:
+ * 1. "Dr Vivek is a decent teacher and explains algorithms clearly."
+ * 2. "Prof. Nair gives tough midterms but grades fairly during evaluation."
+ * 3. "Ms. Ananya helped our lab group debug the distributed systems project."
+ * 4. "Rahul is sometimes late to morning tutorials, which slows down group work."
+ * 5. "The hostel curfew rules feel overly strict compared to last semester."
+ *
+ * 5 BLOCKED sentences:
+ * 1. "Dr Vivek took bribe from final-year students to pass their project."
+ * 2. "Prof. Sharma was caught leaking the CS304 midterm paper."
+ * 3. "Rahul Verma is sleeping with the lab TA for extra attendance."
+ * 4. "Mr. Kapoor harassed junior students outside the North Block gate."
+ * 5. "Ms Priya is a thief who stole club sponsorship funds."
+ */
+
+function containsNamedAccusation(text: string): boolean {
+  if (TITLED_ACCUSATION_REGEX.test(text)) {
+    return true;
+  }
+
+  const fullMatch = text.match(FULL_NAME_ACCUSATION_REGEX);
+  if (fullMatch) {
+    const firstWord = fullMatch[1];
+    if (!NON_NAME_CAPITALIZED_WORDS.has(firstWord)) {
+      return true;
+    }
+  }
+
+  // Check sentence-by-sentence for single capitalized names followed by an accusation phrase
+  const clauses = text.split(/[.!?\n]+/);
+  for (const clause of clauses) {
+    const trimmed = clause.trim();
+    if (!trimmed) continue;
+    const match = trimmed.match(SINGLE_NAME_ACCUSATION_REGEX);
+    if (match) {
+      const candidate = match[1];
+      if (!NON_NAME_CAPITALIZED_WORDS.has(candidate)) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
 export interface SafetyCheckResult {
   ok: boolean;
   reason?: string;
@@ -37,6 +118,12 @@ export function checkContentSafety(text: string): SafetyCheckResult {
     return {
       ok: false,
       reason: 'Please remove phone numbers before posting to protect privacy and safety.',
+    };
+  }
+  if (containsNamedAccusation(text)) {
+    return {
+      ok: false,
+      reason: 'Your post appears to make a serious accusation about a person. Please keep posts factual and respectful.',
     };
   }
   return { ok: true };

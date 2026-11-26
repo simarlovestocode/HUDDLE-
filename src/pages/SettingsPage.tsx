@@ -309,7 +309,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate, onToast 
           <h2 className="text-base font-bold">Delete Account</h2>
         </div>
         <p className="text-xs text-[#A1A1AA] leading-relaxed">
-          Permanently remove your HUDDLE anonymous profile, private email record, and authentication account. This cannot be undone.
+          Permanently remove your HUDDLE account, anonymous profile, posts, comments, votes, saved posts, and reports, and update affected discussion counters. This cannot be undone.
         </p>
         <button
           type="button"
@@ -324,7 +324,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate, onToast 
       <ConfirmModal
         open={confirmDeleteOpen}
         title="Delete HUDDLE Account"
-        description="Are you sure you want to permanently delete your account and anonymous profile? You will be signed out immediately."
+        description="Are you sure you want to permanently delete your account along with all of your posts, comments, votes, saved posts, and reports? This action cannot be undone."
         confirmLabel="Delete Permanently"
         loading={deletingAccount}
         onConfirm={handleDeleteAccount}
