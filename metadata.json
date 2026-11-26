@@ -1,0 +1,6 @@
+{
+  "name": "HUDDLE",
+  "description": "Anonymous student discussion and college-review community platform. Your Campus. Your Conversations. Your Community.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

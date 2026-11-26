@@ -1,0 +1,389 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Global Primitive Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCompositeId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 258 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidCommunityId(cid) {
+      return cid in [
+        'general-discussions',
+        'hostel-life',
+        'mess-food',
+        'academics',
+        'faculty-reviews',
+        'placements-internships',
+        'campus-facilities',
+        'college-events',
+        'student-life',
+        'examination-discussions'
+      ];
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidPublicUser(data) {
+      return data.keys().hasAll(['userId', 'anonymousUsername', 'avatar', 'bio', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'anonymousUsername', 'avatar', 'bio', 'createdAt', 'updatedAt'])
+        && isValidId(data.userId)
+        && data.anonymousUsername is string && data.anonymousUsername.size() >= 3 && data.anonymousUsername.size() <= 32
+        && data.anonymousUsername.matches('^[a-zA-Z0-9_]+$')
+        && data.avatar is string && data.avatar.size() >= 1 && data.avatar.size() <= 128
+        && data.bio is string && data.bio.size() <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateUser(data) {
+      return data.keys().hasAll(['userId', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'email', 'createdAt', 'updatedAt'])
+        && isValidId(data.userId)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPost(data) {
+      return data.keys().hasAll([
+          'postId', 'userId', 'authorUsername', 'authorAvatar', 'communityId',
+          'title', 'description', 'imageUrl', 'hashtags', 'upvotes', 'downvotes',
+          'commentCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'postId', 'userId', 'authorUsername', 'authorAvatar', 'communityId',
+          'title', 'description', 'imageUrl', 'hashtags', 'upvotes', 'downvotes',
+          'commentCount', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.postId)
+        && isValidId(data.userId)
+        && data.authorUsername is string && data.authorUsername.size() >= 3 && data.authorUsername.size() <= 32
+        && data.authorAvatar is string && data.authorAvatar.size() >= 1 && data.authorAvatar.size() <= 128
+        && data.communityId is string && data.communityId.size() <= 64 && isValidCommunityId(data.communityId)
+        && data.title is string && data.title.size() >= 5 && data.title.size() <= 160
+        && data.description is string && data.description.size() >= 10 && data.description.size() <= 5000
+        && data.imageUrl is string && data.imageUrl.size() <= 450000
+        && data.hashtags is list && data.hashtags.size() <= 8
+        && (data.hashtags.size() == 0 || (data.hashtags[0] is string && data.hashtags[0].size() <= 40))
+        && data.upvotes is int && data.upvotes >= 0
+        && data.downvotes is int && data.downvotes >= 0
+        && data.commentCount is int && data.commentCount >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidComment(data) {
+      return data.keys().hasAll([
+          'commentId', 'postId', 'userId', 'authorUsername', 'authorAvatar',
+          'content', 'upvotes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'commentId', 'postId', 'userId', 'authorUsername', 'authorAvatar',
+          'content', 'upvotes', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.commentId)
+        && isValidId(data.postId)
+        && isValidId(data.userId)
+        && data.authorUsername is string && data.authorUsername.size() >= 3 && data.authorUsername.size() <= 32
+        && data.authorAvatar is string && data.authorAvatar.size() >= 1 && data.authorAvatar.size() <= 128
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 2000
+        && data.upvotes is int && data.upvotes >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVote(data) {
+      return data.keys().hasAll(['voteId', 'postId', 'userId', 'voteType', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['voteId', 'postId', 'userId', 'voteType', 'createdAt', 'updatedAt'])
+        && isValidCompositeId(data.voteId)
+        && isValidId(data.postId)
+        && isValidId(data.userId)
+        && data.voteType in ['up', 'down']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCommentVote(data) {
+      return data.keys().hasAll(['voteId', 'commentId', 'userId', 'createdAt'])
+        && data.keys().hasOnly(['voteId', 'commentId', 'userId', 'createdAt'])
+        && isValidCompositeId(data.voteId)
+        && isValidId(data.commentId)
+        && isValidId(data.userId)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSavedPost(data) {
+      return data.keys().hasAll(['savedId', 'userId', 'postId', 'savedAt'])
+        && data.keys().hasOnly(['savedId', 'userId', 'postId', 'savedAt'])
+        && isValidCompositeId(data.savedId)
+        && isValidId(data.userId)
+        && isValidId(data.postId)
+        && data.savedAt is timestamp;
+    }
+
+    function isValidReport(data) {
+      return data.keys().hasAll([
+          'reportId', 'reporterId', 'targetType', 'targetId', 'postId',
+          'reason', 'details', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'reportId', 'reporterId', 'targetType', 'targetId', 'postId',
+          'reason', 'details', 'status', 'createdAt'
+        ])
+        && isValidId(data.reportId)
+        && isValidId(data.reporterId)
+        && data.targetType in ['post', 'comment']
+        && isValidId(data.targetId)
+        && isValidId(data.postId)
+        && data.reason in ['harassment', 'pii_doxxing', 'hate_speech', 'spam', 'misinformation', 'other']
+        && data.details is string && data.details.size() <= 500
+        && data.status == 'pending'
+        && data.createdAt is timestamp;
+    }
+
+    // 4. Collection Rules
+    match /users_public/{userId} {
+      allow get: if isValidId(userId);
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isValidPublicUser(incoming())
+        && isOwner(userId)
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidPublicUser(incoming())
+        && isOwner(userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['anonymousUsername', 'avatar', 'bio', 'updatedAt']);
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    match /users_private/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isValidPrivateUser(incoming())
+        && isOwner(userId)
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidPrivateUser(incoming())
+        && isOwner(userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    match /posts/{postId} {
+      allow get: if isValidId(postId);
+      allow list: if true;
+      allow create: if isSignedIn()
+        && isValidId(postId)
+        && isValidPost(incoming())
+        && incoming().postId == postId
+        && incoming().userId == request.auth.uid
+        && incoming().upvotes == 0
+        && incoming().downvotes == 0
+        && incoming().commentCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(postId)
+        && isValidPost(incoming())
+        && incoming().postId == existing().postId
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && (
+          (
+            isOwner(existing().userId)
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'communityId', 'imageUrl', 'hashtags', 'updatedAt'])
+          )
+          ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['upvotes', 'downvotes'])
+            && (incoming().upvotes - existing().upvotes) >= -1
+            && (incoming().upvotes - existing().upvotes) <= 1
+            && (incoming().downvotes - existing().downvotes) >= -1
+            && (incoming().downvotes - existing().downvotes) <= 1
+            && (
+              (
+                existsAfter(/databases/$(database)/documents/votes/$(postId + '_' + request.auth.uid))
+                && getAfter(/databases/$(database)/documents/votes/$(postId + '_' + request.auth.uid)).data.userId == request.auth.uid
+              )
+              ||
+              (
+                exists(/databases/$(database)/documents/votes/$(postId + '_' + request.auth.uid))
+                && !existsAfter(/databases/$(database)/documents/votes/$(postId + '_' + request.auth.uid))
+              )
+            )
+          )
+          ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['commentCount'])
+            && (
+              incoming().commentCount == existing().commentCount + 1
+              || (incoming().commentCount == existing().commentCount - 1 && incoming().commentCount >= 0)
+            )
+          )
+        );
+      allow delete: if isValidId(postId) && isOwner(existing().userId);
+    }
+
+    match /comments/{commentId} {
+      allow get: if isValidId(commentId);
+      allow list: if true;
+      allow create: if isSignedIn()
+        && isValidId(commentId)
+        && isValidComment(incoming())
+        && incoming().commentId == commentId
+        && incoming().userId == request.auth.uid
+        && incoming().upvotes == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/posts/$(incoming().postId));
+      allow update: if isSignedIn()
+        && isValidId(commentId)
+        && isValidComment(incoming())
+        && incoming().commentId == existing().commentId
+        && incoming().postId == existing().postId
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && (
+          (
+            isOwner(existing().userId)
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['content', 'updatedAt'])
+          )
+          ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['upvotes'])
+            && (
+              incoming().upvotes == existing().upvotes + 1
+              || (incoming().upvotes == existing().upvotes - 1 && incoming().upvotes >= 0)
+            )
+            && (
+              (
+                existsAfter(/databases/$(database)/documents/comment_votes/$(commentId + '_' + request.auth.uid))
+                && getAfter(/databases/$(database)/documents/comment_votes/$(commentId + '_' + request.auth.uid)).data.userId == request.auth.uid
+              )
+              ||
+              (
+                exists(/databases/$(database)/documents/comment_votes/$(commentId + '_' + request.auth.uid))
+                && !existsAfter(/databases/$(database)/documents/comment_votes/$(commentId + '_' + request.auth.uid))
+              )
+            )
+          )
+        );
+      allow delete: if isValidId(commentId) && isOwner(existing().userId);
+    }
+
+    match /votes/{voteId} {
+      allow get: if isSignedIn()
+        && isValidCompositeId(voteId)
+        && voteId.matches('^.+_' + request.auth.uid + '$');
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidCompositeId(voteId)
+        && isValidVote(incoming())
+        && incoming().voteId == voteId
+        && incoming().userId == request.auth.uid
+        && voteId == (incoming().postId + '_' + request.auth.uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/posts/$(incoming().postId));
+      allow update: if isSignedIn()
+        && isValidCompositeId(voteId)
+        && isValidVote(incoming())
+        && isOwner(existing().userId)
+        && incoming().voteId == existing().voteId
+        && incoming().postId == existing().postId
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['voteType', 'updatedAt']);
+      allow delete: if isValidCompositeId(voteId) && isOwner(existing().userId);
+    }
+
+    match /comment_votes/{voteId} {
+      allow get: if isSignedIn()
+        && isValidCompositeId(voteId)
+        && voteId.matches('^.+_' + request.auth.uid + '$');
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidCompositeId(voteId)
+        && isValidCommentVote(incoming())
+        && incoming().voteId == voteId
+        && incoming().userId == request.auth.uid
+        && voteId == (incoming().commentId + '_' + request.auth.uid)
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/comments/$(incoming().commentId));
+      allow update: if false;
+      allow delete: if isValidCompositeId(voteId) && isOwner(existing().userId);
+    }
+
+    match /saved_posts/{savedId} {
+      allow get: if isSignedIn()
+        && isValidCompositeId(savedId)
+        && savedId.matches('^' + request.auth.uid + '_.+$');
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidCompositeId(savedId)
+        && isValidSavedPost(incoming())
+        && incoming().savedId == savedId
+        && incoming().userId == request.auth.uid
+        && savedId == (request.auth.uid + '_' + incoming().postId)
+        && incoming().savedAt == request.time
+        && exists(/databases/$(database)/documents/posts/$(incoming().postId));
+      allow update: if false;
+      allow delete: if isValidCompositeId(savedId) && isOwner(existing().userId);
+    }
+
+    match /reports/{reportId} {
+      allow get: if isSignedIn() && isValidId(reportId) && existing().reporterId == request.auth.uid;
+      allow list: if isSignedIn() && existing().reporterId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(reportId)
+        && isValidReport(incoming())
+        && incoming().reportId == reportId
+        && incoming().reporterId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}
