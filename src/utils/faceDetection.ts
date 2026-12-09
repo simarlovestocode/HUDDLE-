@@ -1,35 +1,51 @@
-import type { BlazeFaceModel } from '@tensorflow-models/blazeface';
+import type { FaceDetector } from '@mediapipe/tasks-vision';
 
-const LOCAL_BLAZEFACE_MODEL_URL = '/models/blazeface/model.json';
+const MEDIAPIPE_WASM_BASE_PATH = '/mediapipe/wasm';
+const MEDIAPIPE_FACE_MODEL_PATH = '/mediapipe/blaze_face_short_range.tflite';
 
-let modelPromise: Promise<BlazeFaceModel> | null = null;
+let detectorPromise: Promise<FaceDetector> | null = null;
 
-async function getFaceDetector(): Promise<BlazeFaceModel> {
-  if (!modelPromise) {
-    modelPromise = (async () => {
-      const tf = await import('@tensorflow/tfjs');
-      const blazeface = await import('@tensorflow-models/blazeface');
+async function createFaceDetector(): Promise<FaceDetector> {
+  const { FilesetResolver, FaceDetector: MediaPipeFaceDetector } = await import(
+    '@mediapipe/tasks-vision'
+  );
 
-      try {
-        const webglOk = await tf.setBackend('webgl');
-        if (!webglOk) {
-          await tf.setBackend('cpu');
-        }
-      } catch (backendErr) {
-        console.warn('TensorFlow.js WebGL backend unavailable, falling back to CPU:', backendErr);
-        await tf.setBackend('cpu');
-      }
+  const vision = await FilesetResolver.forVisionTasks(MEDIAPIPE_WASM_BASE_PATH);
 
-      await tf.ready();
-      return blazeface.load({ modelUrl: LOCAL_BLAZEFACE_MODEL_URL });
-    })().catch((err) => {
-      console.error('BlazeFace model load error:', err);
-      // Reset cached promise so a retry can re-attempt loading
-      modelPromise = null;
+  try {
+    return await MediaPipeFaceDetector.createFromOptions(vision, {
+      baseOptions: {
+        modelAssetPath: MEDIAPIPE_FACE_MODEL_PATH,
+        delegate: 'GPU',
+      },
+      runningMode: 'IMAGE',
+      minDetectionConfidence: 0.5,
+    });
+  } catch (gpuErr) {
+    console.warn(
+      'MediaPipe FaceDetector GPU delegate unavailable, falling back to CPU:',
+      gpuErr
+    );
+    return await MediaPipeFaceDetector.createFromOptions(vision, {
+      baseOptions: {
+        modelAssetPath: MEDIAPIPE_FACE_MODEL_PATH,
+        delegate: 'CPU',
+      },
+      runningMode: 'IMAGE',
+      minDetectionConfidence: 0.5,
+    });
+  }
+}
+
+async function getFaceDetector(): Promise<FaceDetector> {
+  if (!detectorPromise) {
+    detectorPromise = createFaceDetector().catch((err) => {
+      console.error('MediaPipe FaceDetector model load error:', err);
+      detectorPromise = null;
       throw err;
     });
   }
-  return modelPromise;
+  return detectorPromise;
 }
 
 function loadImageElement(file: File): Promise<{ img: HTMLImageElement; revoke: () => void }> {
@@ -55,9 +71,9 @@ export async function detectFacesInFile(file: File): Promise<FaceDetectionResult
     throw new Error('Please choose a valid image file (PNG, JPG, or WebP).');
   }
 
-  let model: BlazeFaceModel;
+  let detector: FaceDetector;
   try {
-    model = await getFaceDetector();
+    detector = await getFaceDetector();
   } catch (err) {
     console.error('Face detection initialization failed:', err);
     throw new Error(
@@ -67,10 +83,11 @@ export async function detectFacesInFile(file: File): Promise<FaceDetectionResult
 
   const { img, revoke } = await loadImageElement(file);
   try {
-    const predictions = await model.estimateFaces(img, false);
+    const result = detector.detect(img);
+    const detections = result.detections ?? [];
     return {
-      hasFaces: predictions.length > 0,
-      faceCount: predictions.length,
+      hasFaces: detections.length > 0,
+      faceCount: detections.length,
     };
   } catch (err) {
     console.error('Face detection inference failed:', err);
